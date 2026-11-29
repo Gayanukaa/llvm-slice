@@ -13,7 +13,7 @@
 #   libc/include/<dir>/              C library headers: <arch>-linux-musl,
 #                                    <arch>-linux-kernel, generic-glibc,
 #                                    x86-linux-gnu, aarch64-linux-gnu, mingw-w64,
-#                                    darwin
+#                                    darwin, wasm32-wasi
 #   libc/glibc/abilist/<arch>.abilist, libc/glibc/abilist/VERSION
 #   libc/darwin/libSystem.tbd
 #   libc/darwin/System/Library/Frameworks/<name>.framework/{Headers/,<name>.tbd}
@@ -101,10 +101,14 @@ for arch in aarch64 x86_64; do
     target_runtime "$arch-macos" "$in/darwin/$arch"
 done
 
-# WebAssembly: wasi-sdk's own build of wasi-libc and compiler-rt's builtins.
+# WebAssembly: wasi-sdk's own build of wasi-libc and compiler-rt's builtins,
+# and wasi-libc's headers. The sysroot's two trees of libc++ headers (eh/,
+# noeh/) stay out: no C++ runtime is built for this target.
 t="$out/targets/wasm32-wasi"
 mkdir -p "$t"
-unpack wasi-sysroot-34.0.tar.gz "$WORK/wasi-sysroot" "*/lib/wasm32-wasip1/*.a"
+unpack wasi-sysroot-34.0.tar.gz "$WORK/wasi-sysroot" "*/lib/wasm32-wasip1/*.a" "*/include/wasm32-wasip1/*"
+cp -R "$WORK/wasi-sysroot/include/wasm32-wasip1" "$inc/wasm32-wasi"
+rm -rf "$inc/wasm32-wasi/eh" "$inc/wasm32-wasi/noeh"
 unpack libclang_rt-34.0.tar.gz "$WORK/wasi-rt" "*/wasm32-unknown-wasip1/*"
 for f in libc.a libdl.a libwasi-emulated-getpid.a libwasi-emulated-mman.a \
          libwasi-emulated-process-clocks.a libwasi-emulated-signal.a; do

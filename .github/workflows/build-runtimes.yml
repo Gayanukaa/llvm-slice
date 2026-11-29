@@ -7,7 +7,8 @@ name: Build runtimes
 #
 #   libc/include/      C library headers: musl's and Linux's (each project's
 #                      own install), glibc's (Zig's curated set: one set for
-#                      every glibc release), mingw-w64's, and the macOS SDK's
+#                      every glibc release), mingw-w64's, the macOS SDK's, and
+#                      wasi-libc's
 #   libc/glibc/        the ABI lists of every glibc release from 2.17, merged
 #   libc/darwin/       libSystem's stub, and the frameworks programs link
 #                      besides it (their headers and stubs), from the macOS SDK

@@ -16,7 +16,7 @@ pins the manifest by its sha256; neojac ships the tree as its `lib/`.
 | `x86_64-linux-gnu`, `aarch64-linux-gnu` | glibc's start files and `libc_nonshared.a` for each band of releases whose start files differ: `glibc-2.17/` (2.17 to 2.32, with `libpthread_nonshared.a`, which holds `pthread_atfork` before 2.28), `glibc-2.33/`, `glibc-2.34/` (2.34 and later) |
 | `x86_64-windows-gnu` | mingw-w64's CRT (`crt2.o`, `crt2u.o`, `dllcrt2.o`, `crtbegin.o`, `crtend.o`, `libmingw32.a`, `libmingwex.a`, ...), winpthreads, and the import libraries of the system's DLLs, against the Universal CRT; and zlib (`libz.a`, its headers in `libc/include/mingw-w64/`), which Windows ships no DLL of |
 | `aarch64-macos`, `x86_64-macos` | (libSystem is the C library: `libc/darwin/libSystem.tbd`; the frameworks programs link besides it, CoreFoundation, Security and SystemConfiguration, are `libc/darwin/System/Library/Frameworks/<name>.framework/`, each its headers and stub, and the libraries they re-export, libobjc, are `libc/darwin/usr/lib/<name>.tbd`) |
-| `wasm32-wasi` | wasi-libc and its emulation libraries |
+| `wasm32-wasi` | wasi-libc and its emulation libraries (its headers in `libc/include/wasm32-wasi/`) |
 
 Every target but `wasm32-wasi` also has compiler-rt's builtins
 (`libclang_rt.builtins.a`), LLVM's `libc++.a` and `libc++abi.a`, `libunwind.a`
@@ -43,7 +43,7 @@ own build system with the LLVM release's Clang.
 | zlib for Windows | `mingw.sh` | zlib's own MinGW makefile (`win32/Makefile.gcc`), the static library |
 | compiler-rt, libunwind, libc++abi, libc++ | `llvm-runtimes.sh` | LLVM's own CMake, from the release's sources |
 | the macOS SDK's headers, libSystem's stub and the frameworks' | `darwin.sh`, `tbd_targets.py` | the runner's SDK, the stubs restricted to the architectures the release's TextAPI reads |
-| wasi-libc | `assemble.sh` | wasi-sdk's own build of it and of compiler-rt's builtins |
+| wasi-libc | `assemble.sh` | wasi-sdk's own build of it and of compiler-rt's builtins, and its headers from the same sysroot |
 | zlib, zstd, libxml2 (`host/`) | `host-libs.sh` | their CMake, with LLVM's release options: what the official macOS LLVM archives reference but do not ship; the zlib and zstd the libc++ Linux slices compress with (Zig's cc, at their glibc 2.17 floor, position-independent, the build `build-libcxx.yml` makes them with); and the zlib and zstd the Windows slice compresses with (the release's Clang against `mingw.sh`'s mingw-w64, the build `llvm/windows.sh` makes them with) |
 
 `assemble.sh` lays the pieces out and checks them; `scripts/pack_slice.jac`
