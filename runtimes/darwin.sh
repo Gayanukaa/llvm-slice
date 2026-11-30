@@ -8,7 +8,8 @@
 #                          architectures the pinned LLVM's TextAPI reads
 #   <out>/frameworks/<name>.framework/{Headers/,<name>.tbd}
 #                          the frameworks below: each one's headers, and its
-#                          stub restricted as libSystem's is
+#                          stub restricted as libSystem's is; a framework a
+#                          program only links (a window's) is its stub alone
 #   <out>/root/usr/lib/<name>.tbd
 #                          the stubs of the SDK's system libraries (libz, libcurl,
 #                          libiconv, libobjc and the rest), restricted as
@@ -16,6 +17,10 @@
 #                          and resolves a re-export: but for libSystem's own (-lc,
 #                          -lm, which name it) and the C++ runtime's, which neojac
 #                          links its own of
+#   <out>/root/System/Library/Frameworks/...
+#                          the stub of every framework one above re-exports,
+#                          and of what that re-exports in turn, at its install
+#                          name
 #   <out>/SDK_VERSION
 #   <out>/<arch>/lib       compiler-rt's builtins and LLVM's C++ runtime for
 #                          macOS 14.0 and later, arm64 and x86_64
@@ -57,9 +62,21 @@ for f in $FRAMEWORKS; do
         "$src/$f.tbd" "$dst/$f.tbd"
 done
 
+# The frameworks a program links without reading a header of theirs: a window's,
+# which the clibs slice's raylib leaves to the link. Each is its stub alone.
+LINKED="AppKit CoreGraphics IOKit"
+for f in $LINKED; do
+    dst="$out/frameworks/$f.framework"
+    mkdir -p "$dst"
+    python3 "$RUNTIMES_DIR/tbd_targets.py" "$LLVM_SRC/llvm/include/llvm/TextAPI/Architecture.def" \
+        "$sdk/System/Library/Frameworks/$f.framework/$f.tbd" "$dst/$f.tbd"
+done
+
 # The system's libraries, which any program may name. A linker finds what a framework
 # re-exports by its install name, and the frameworks are laid out flat: each stub there
-# as well. libSystem's own parts are inlined in its stub.
+# as well, and the stub of what it re-exports in turn (AppKit's ApplicationServices,
+# and that one's parts), which is the SDK's, restricted the same way. libSystem's own
+# parts are inlined in its stub.
 rm -rf "$out/root"
 mkdir -p "$out/root/usr/lib"
 for src in "$sdk"/usr/lib/*.tbd; do
@@ -69,17 +86,31 @@ for src in "$sdk"/usr/lib/*.tbd; do
         "$src" "$out/root/usr/lib/$name"
 done
 stubs="$out/frameworks/*/*.tbd"
-# shellcheck disable=SC2086
-for n in $(python3 "$RUNTIMES_DIR/tbd_reexports.py" $stubs); do
-    case "$n" in
-        /System/Library/Frameworks/*.framework/*)
-            fw="${n#/System/Library/Frameworks/}"
-            fw="${fw%%.framework/*}"
-            case " $FRAMEWORKS " in *" $fw "*) ;; *) die "a framework re-exports $n, a framework the runtimes do not ship" ;; esac
-            mkdir -p "$(dirname "$out/root$n.tbd")"
-            cp "$out/frameworks/$fw.framework/$fw.tbd" "$out/root$n.tbd"
-            ;;
-    esac
+while [ -n "$stubs" ]; do
+    found=""
+    # shellcheck disable=SC2086
+    for n in $(python3 "$RUNTIMES_DIR/tbd_reexports.py" $stubs); do
+        case "$n" in
+            /System/Library/Frameworks/*.framework/*)
+                [ -f "$out/root$n.tbd" ] && continue
+                fw="$(basename "$n")"
+                mkdir -p "$(dirname "$out/root$n.tbd")"
+                case "$n" in
+                    "/System/Library/Frameworks/$fw.framework/"*)
+                        if [ -f "$out/frameworks/$fw.framework/$fw.tbd" ]; then
+                            cp "$out/frameworks/$fw.framework/$fw.tbd" "$out/root$n.tbd"
+                            continue
+                        fi
+                        ;;
+                esac
+                [ -f "$sdk$n.tbd" ] || die "a framework re-exports $n, which the SDK has no stub of"
+                python3 "$RUNTIMES_DIR/tbd_targets.py" "$LLVM_SRC/llvm/include/llvm/TextAPI/Architecture.def" \
+                    "$sdk$n.tbd" "$out/root$n.tbd"
+                found="$found $out/root$n.tbd"
+                ;;
+        esac
+    done
+    stubs="$found"
 done
 
 # The stubs must be ones LLD reads, and the frameworks' headers whole: compile a
@@ -103,6 +134,9 @@ cat > "$WORK/tbd-check.c" <<'EOF'
 #include <SystemConfiguration/SystemConfiguration.h>
 
 extern void NSLog(CFStringRef, ...);
+extern void *NSApp;
+extern unsigned int CGMainDisplayID(void);
+extern CFMutableDictionaryRef IOServiceMatching(const char *);
 extern void *curl_version(void);
 extern void *iconv_open(const char *, const char *);
 extern const char *sel_getName(void *);
@@ -111,6 +145,9 @@ extern const char *zlibVersion(void);
 int main(void) {
     unsigned char b[8];
     NSLog(CFSTR("Foundation links"));
+    if (NSApp != NULL && CGMainDisplayID() == 0 && IOServiceMatching("") == NULL) {
+        return 1;
+    }
     if (curl_version() == NULL || iconv_open("", "") == NULL || sel_getName(NULL) == NULL || zlibVersion() == NULL) {
         return 1;
     }
@@ -123,7 +160,7 @@ int main(void) {
 EOF
 resource="$("$LLVM/bin/clang" -print-resource-dir)/include"
 framework_args=""
-for f in $FRAMEWORKS; do framework_args="$framework_args -framework $f"; done
+for f in $FRAMEWORKS $LINKED; do framework_args="$framework_args -framework $f"; done
 for t in arm64-apple-macosx14.0 x86_64-apple-macosx14.0; do
     "$LLVM/bin/clang" -target "$t" -nostdinc -isystem "$resource" -isystem "$out/include" \
         -iframework "$out/frameworks" -c "$WORK/tbd-check.c" -o "$WORK/tbd-check.o"

@@ -1,16 +1,19 @@
 name: Build clibs slice
 
-# The clibs slice: the C libraries the runtimes neojac compiles from their C
-# are built on (CPython's standard library, Node), one copy of each, static
+# The clibs slice: the C libraries neojac carries, one copy of each, static
 # and hidden, for every platform, as one range-fetchable zip (the dev slices'
-# format) with a manifest pinning every member. Consumed by neojac, which
-# ships the tree in its lib/, and by the Node slice's build (build-node.yml).
+# format) with a manifest pinning every member: those the runtimes it compiles
+# from their C are built on (CPython's standard library, Node), and raylib,
+# the library a program's window is. Consumed by neojac, which ships the tree
+# in its lib/, and by the Node slice's build (build-node.yml).
 #
-#   clibs/<platform>/  zlib, bzip2, liblzma, Zstandard, SQLite, libffi and
-#                      OpenSSL, with their headers and licenses, for
-#                      linux-x86_64, linux-aarch64, macos-aarch64 and
+#   clibs/<platform>/  zlib, bzip2, liblzma, Zstandard, SQLite, libffi,
+#                      OpenSSL and raylib, with their headers and licenses,
+#                      for linux-x86_64, linux-aarch64, macos-aarch64 and
 #                      windows-x86_64 (and macos-x86_64, Intel Macs, when a
 #                      dispatch asks for it: not an officially supported host)
+#   clibs/wasm32-wasi/ raylib for a page: its window a canvas, its graphics
+#                      the OpenGL ES 3.0 calls the module imports
 #   clibs/SOURCES.txt
 #
 # Every input is pinned by sha256 in clibs/sources.txt (and the LLVM release
@@ -79,9 +82,11 @@ jobs:
           set -eu
           image="$MANYLINUX_X86_64"
           [ "${{ matrix.arch }}" = aarch64 ] && image="$MANYLINUX_AARCH64"
-          # OpenSSL's Configure needs perl's IPC::Cmd and Time::Piece.
+          # OpenSSL's Configure needs perl's IPC::Cmd and Time::Piece, and
+          # raylib's window (GLFW's, for X11) the headers of the X11 libraries
+          # it loads as it runs.
           docker run --rm -v "$PWD:/w" "$image" sh -c \
-            "dnf install -y -q perl-IPC-Cmd perl-Time-Piece > /dev/null && cd /w && WORK=/work SRC_CACHE=/w/src PYTHON=/opt/python/cp312-cp312/bin/python3 sh clibs/clibs.sh linux-${{ matrix.arch }} /w/out/clibs/linux-${{ matrix.arch }}"
+            "dnf install -y -q perl-IPC-Cmd perl-Time-Piece libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel > /dev/null && cd /w && WORK=/work SRC_CACHE=/w/src PYTHON=/opt/python/cp312-cp312/bin/python3 sh clibs/clibs.sh linux-${{ matrix.arch }} /w/out/clibs/linux-${{ matrix.arch }}"
           sudo chown -R "$(id -u):$(id -g)" out src
           tar -czf clibs.tar.gz -C out .
       - uses: actions/upload-artifact@v4
@@ -151,8 +156,32 @@ jobs:
           path: clibs.tar.gz
           retention-days: 7
 
+  wasm:
+    # With the LLVM release's Clang against wasi-sdk's sysroot: raylib for a
+    # page.
+    runs-on: ubuntu-24.04
+    env:
+      WORK: ${{ github.workspace }}/../work
+      SRC_CACHE: ${{ github.workspace }}/../src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.SRC_CACHE }}
+          key: clibs-src-wasm-${{ hashFiles('clibs/sources.txt', 'runtimes/sources.txt') }}
+      - name: C libraries for wasm32-wasi
+        run: |
+          set -eu
+          sh clibs/clibs.sh wasm32-wasi out/clibs/wasm32-wasi
+          tar -czf clibs.tar.gz -C out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clibs-wasm
+          path: clibs.tar.gz
+          retention-days: 7
+
   pack:
-    needs: [linux, darwin, windows]
+    needs: [linux, darwin, windows, wasm]
     runs-on: ubuntu-24.04
     env:
       REVISION: ${{ inputs.revision || '0' }}
@@ -173,10 +202,11 @@ jobs:
           platforms="linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64"
           if [ "${{ inputs.macos_x86_64 }}" = true ]; then platforms="$platforms macos-x86_64"; fi
           for p in $platforms; do
-            for f in libz.a libbz2.a liblzma.a libzstd.a libsqlite3.a libffi.a libcrypto.a libssl.a; do
+            for f in libz.a libbz2.a liblzma.a libzstd.a libsqlite3.a libffi.a libcrypto.a libssl.a libraylib.a; do
               test -f "tree/clibs/$p/lib/$f" || { echo "::error::no clibs/$p/lib/$f"; exit 1; }
             done
           done
+          test -f tree/clibs/wasm32-wasi/lib/libraylib.a || { echo "::error::no clibs/wasm32-wasi/lib/libraylib.a"; exit 1; }
           {
             echo "# Built from these pinned inputs (llvm-slice clibs/sources.txt; the"
             echo "# LLVM release and mingw-w64 that built the macOS and Windows libraries"
@@ -212,5 +242,5 @@ jobs:
           fi
           gh release create "$tag" --latest=false \
             --title "clibs $CLIBS_SET slice (revision ${{ steps.pack.outputs.revision }})" \
-            --notes "The C libraries the runtimes neojac compiles from their C (CPython's standard library, Node) are built on: zlib, bzip2, liblzma, Zstandard, SQLite, libffi and OpenSSL, static and hidden, for every platform (clibs/README.md). Pin clibs-$CLIBS_SET-manifest.json by its sha256 (record.json)." \
+            --notes "The C libraries neojac carries, static and hidden, for every platform: those the runtimes it compiles from their C (CPython's standard library, Node) are built on, zlib, bzip2, liblzma, Zstandard, SQLite, libffi and OpenSSL, and raylib, for a desktop and for a page (clibs/README.md). Pin clibs-$CLIBS_SET-manifest.json by its sha256 (record.json)." \
             dist/* record.json

@@ -1,0 +1,66 @@
+--- a/src/rcore.c
++++ b/src/rcore.c
+@@ -550,6 +550,8 @@
+     #include "platforms/rcore_android.c"
+ #elif defined(PLATFORM_MEMORY)
+     #include "platforms/rcore_memory.c"
++#elif defined(PLATFORM_WEB_HOST)
++    #include "platforms/rcore_web_host.c"
+ #else
+     // TODO: Include your custom platform backend!
+     // i.e software rendering backend or console backend!
+@@ -1666,6 +1668,11 @@
+ {
+     if (seconds < 0) return;    // Security check
+ 
++#if defined(PLATFORM_WEB_HOST)
++    web_host_wait(seconds);
++    return;
++#endif
++
+ #if SUPPORT_BUSY_WAIT_LOOP || SUPPORT_PARTIALBUSY_WAIT_LOOP
+     double destinationTime = GetTime() + seconds;
+ #endif
+--- a/src/raudio.c
++++ b/src/raudio.c
+@@ -171,10 +171,26 @@
+ // Threading model: Default: [0] COINIT_MULTITHREADED: COM calls objects on any thread (free threading)
+ #define MA_COINIT_VALUE  2              // [2] COINIT_APARTMENTTHREADED: Each object has its own thread (apartment model)
+ 
++#if defined(PLATFORM_WEB_HOST)
++    // miniaudio for a page: its custom backend alone, which platforms/raudio_web_host.c
++    // is. It still compiles its thread type, which makes no thread here, and asks the C
++    // library for the priorities a thread is given: WASI's has none to give.
++    #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
++    #define MA_ENABLE_CUSTOM
++    #include <pthread.h>
++    #include <sched.h>
++    static int sched_get_priority_min(int policy) { (void)policy; return 0; }
++    static int sched_get_priority_max(int policy) { (void)policy; return 0; }
++    static int pthread_attr_getschedparam(const pthread_attr_t *attr, struct sched_param *param) { (void)attr; (void)param; return -1; }
++    static int pthread_attr_setschedparam(pthread_attr_t *attr, const struct sched_param *param) { (void)attr; (void)param; return -1; }
++#endif
+ #define MINIAUDIO_IMPLEMENTATION
+ //#define MA_DEBUG_OUTPUT
+ #include "external/miniaudio.h"         // Audio device initialization and management
+ #undef PlaySound                        // Win32 API: windows.h > mmsystem.h defines PlaySound macro
++#if defined(PLATFORM_WEB_HOST)
++    #include "platforms/raudio_web_host.c"
++#endif
+ 
+ #include <stdlib.h>                     // Required for: malloc(), free()
+ #include <stdio.h>                      // Required for: FILE, fopen(), fclose(), fread()
+@@ -467,7 +483,13 @@
+     ma_context_config ctxConfig = ma_context_config_init();
+     ma_log_callback_init(OnLog, NULL);
+ 
++#if defined(PLATFORM_WEB_HOST)
++    ma_backend backends[] = { ma_backend_custom };
++    ctxConfig.custom.onContextInit = WebHostContextInit;
++    ma_result result = ma_context_init(backends, 1, &ctxConfig, &AUDIO.System.context);
++#else
+     ma_result result = ma_context_init(NULL, 0, &ctxConfig, &AUDIO.System.context);
++#endif
+     if (result != MA_SUCCESS)
+     {
+         TRACELOG(LOG_WARNING, "AUDIO: Failed to initialize context");
