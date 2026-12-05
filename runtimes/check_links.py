@@ -30,7 +30,7 @@ RUNTIME_LIBS = ["libclang_rt.builtins.a", "libunwind.a", "libc++abi.a", "libc++.
 
 # Libraries of a target beyond its C library and runtime that are checked the
 # same way: Windows' zlib, which programs link statically.
-EXTRA_LIBS = {"x86_64-windows-gnu": ["libz.a"]}
+EXTRA_LIBS = {"x86_64-windows-gnu": ["libz.a"], "aarch64-windows-gnu": ["libz.a"]}
 
 # Symbols the linker defines for every output of the format.
 LINKER_DEFINED = {
@@ -117,7 +117,7 @@ def main() -> None:
         elif target.endswith("-windows-gnu"):
             fmt = "coff"
             for n in os.listdir(tdir):
-                if (n.endswith(".a") or n.endswith(".o")) and n not in RUNTIME_LIBS + EXTRA_LIBS[target]:
+                if (n.endswith(".a") or n.endswith(".o")) and n not in RUNTIME_LIBS + EXTRA_LIBS.get(target, []):
                     have |= nm(llvm_nm, os.path.join(tdir, n))[1]
         elif target.endswith("-macos"):
             fmt = "macho"

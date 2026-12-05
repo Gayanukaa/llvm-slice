@@ -103,9 +103,15 @@ jobs:
             done
           done
       - name: mingw-w64
-        run: sh runtimes/mingw.sh out/mingw
+        run: |
+          set -eu
+          sh runtimes/mingw.sh out/mingw
+          sh runtimes/mingw.sh out/mingw-aarch64 aarch64
       - name: Static zlib and zstd for the Windows libc++ archives
-        run: MINGW_SYSROOT="$PWD/out/mingw" sh runtimes/host-libs.sh windows-x86_64 out/host-windows-x86_64
+        run: |
+          set -eu
+          MINGW_SYSROOT="$PWD/out/mingw" sh runtimes/host-libs.sh windows-x86_64 out/host-windows-x86_64
+          MINGW_SYSROOT="$PWD/out/mingw-aarch64" sh runtimes/host-libs.sh windows-aarch64 out/host-windows-aarch64
       - name: Pack
         run: tar -czf linux.tar.gz -C out .
       - uses: actions/upload-artifact@v4

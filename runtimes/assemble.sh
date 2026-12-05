@@ -5,9 +5,9 @@
 #   runtimes/assemble.sh <in> <out>
 #
 # <in> holds the other scripts' outputs: linux-headers/, musl-<arch>/, glibc/,
-# glibc-crt/<arch>-<version>/, rt-<triple>/ (the four Linux triples), mingw/,
-# darwin/, host-<platform>/ (macos-aarch64, windows-x86_64, linux-x86_64,
-# linux-aarch64). The tree:
+# glibc-crt/<arch>-<version>/, rt-<triple>/ (the four Linux triples), mingw/
+# (x86_64), mingw-aarch64/, darwin/, host-<platform>/ (macos-aarch64,
+# windows-x86_64, windows-aarch64, linux-x86_64, linux-aarch64). The tree:
 #
 #   SOURCES.txt                      every pinned input, and the macOS SDK
 #   libc/include/<dir>/              C library headers: <arch>-linux-musl,
@@ -46,6 +46,9 @@ cp -R "$in/glibc/abilist" "$out/libc/glibc/abilist"
 # The headers a C or C++ compiler reads; the IDL sources are for an IDL compiler.
 mkdir -p "$inc/mingw-w64"
 (cd "$in/mingw/x86_64-w64-mingw32/include" && tar -cf - --exclude '*.idl' .) | (cd "$inc/mingw-w64" && tar -xf -)
+# mingw-w64's headers are the same for every architecture.
+diff -r -x '*.idl' "$in/mingw-aarch64/aarch64-w64-mingw32/include" "$in/mingw/x86_64-w64-mingw32/include" > /dev/null ||
+    die "mingw-w64's aarch64 headers differ from its x86_64 ones"
 cp -R "$in/darwin/include" "$inc/darwin"
 cp "$in/darwin/libSystem.tbd" "$out/libc/darwin/libSystem.tbd"
 mkdir -p "$out/libc/darwin/System/Library"
@@ -91,11 +94,15 @@ for arch in x86_64 aarch64; do
     done
 done
 
-t="$out/targets/x86_64-windows-gnu"
-mkdir -p "$t"
-cp "$in/mingw/x86_64-w64-mingw32/lib"/*.a "$in/mingw/x86_64-w64-mingw32/lib"/*.o "$t/"
-cp "$in/mingw/builtins/lib/libclang_rt.builtins.a" "$in/mingw/cxx/lib/"
-target_runtime x86_64-windows-gnu "$in/mingw/cxx"
+for arch in x86_64 aarch64; do
+    m="$in/mingw"
+    [ "$arch" = x86_64 ] || m="$in/mingw-$arch"
+    t="$out/targets/$arch-windows-gnu"
+    mkdir -p "$t"
+    cp "$m/$arch-w64-mingw32/lib"/*.a "$m/$arch-w64-mingw32/lib"/*.o "$t/"
+    cp "$m/builtins/lib/libclang_rt.builtins.a" "$m/cxx/lib/"
+    target_runtime "$arch-windows-gnu" "$m/cxx"
+done
 
 for arch in aarch64 x86_64; do
     target_runtime "$arch-macos" "$in/darwin/$arch"
@@ -116,7 +123,7 @@ for f in libc.a libdl.a libwasi-emulated-getpid.a libwasi-emulated-mman.a \
 done
 cp "$WORK/wasi-rt/wasm32-unknown-wasip1/libclang_rt.builtins.a" "$t/"
 
-for p in macos-aarch64 windows-x86_64 linux-x86_64 linux-aarch64; do
+for p in macos-aarch64 windows-x86_64 windows-aarch64 linux-x86_64 linux-aarch64; do
     mkdir -p "$out/host/$p"
     cp "$in/host-$p/lib"/* "$out/host/$p/"
 done
