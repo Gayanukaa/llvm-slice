@@ -10,7 +10,7 @@
 #       their glibc 2.17 floor, position-independent (a consumer links them
 #       into a shared library with the archives): Zig's cc, the compiler that
 #       builds those slices, from any Linux host
-#   runtimes/host-libs.sh windows-x86_64 <out>   zlib (its MinGW makefile) and
+#   runtimes/host-libs.sh windows-<arch> <out>   x86_64 or aarch64: zlib and
 #       zstd for the Windows libc++ slice (llvm/windows.sh): the LLVM release's
 #       Clang against the mingw-w64 runtimes/mingw.sh builds (MINGW_SYSROOT
 #       names its <out>), from Linux
@@ -97,10 +97,11 @@ case "$platform" in
         find "$out/lib" -name '*.so*' -exec rm -f {} +
         for f in libz.a libzstd.a; do test -f "$out/lib/$f"; done
         ;;
-    windows-x86_64)
+    windows-x86_64 | windows-aarch64)
+        arch="${platform#windows-}"
         llvm_toolchain
-        [ -d "${MINGW_SYSROOT:-}/x86_64-w64-mingw32" ] || die "MINGW_SYSROOT is not runtimes/mingw.sh's output"
-        cc="$LLVM/bin/clang --target=x86_64-w64-mingw32 --sysroot=$MINGW_SYSROOT"
+        [ -d "${MINGW_SYSROOT:-}/$arch-w64-mingw32" ] || die "MINGW_SYSROOT is not runtimes/mingw.sh's output"
+        cc="$LLVM/bin/clang --target=$arch-w64-mingw32 --sysroot=$MINGW_SYSROOT"
         # zlib by its own MinGW makefile, the static library alone, as
         # runtimes/mingw.sh builds it for Windows' programs.
         unpack zlib-1.3.1.tar.gz "$WORK/zlib"
@@ -109,8 +110,8 @@ case "$platform" in
         mkdir -p "$out/lib" "$out/include"
         cp "$WORK/zlib/libz.a" "$out/lib/"
         cp "$WORK/zlib/zlib.h" "$WORK/zlib/zconf.h" "$out/include/"
-        common="-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64
-            -DCMAKE_C_COMPILER=$LLVM/bin/clang -DCMAKE_C_COMPILER_TARGET=x86_64-w64-mingw32
+        common="-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=$arch
+            -DCMAKE_C_COMPILER=$LLVM/bin/clang -DCMAKE_C_COMPILER_TARGET=$arch-w64-mingw32
             -DCMAKE_SYSROOT=$MINGW_SYSROOT -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
             -DCMAKE_AR=$LLVM/bin/llvm-ar -DCMAKE_RANLIB=$LLVM/bin/llvm-ranlib"
         unpack zstd-1.5.7.tar.gz "$WORK/zstd"
@@ -118,7 +119,7 @@ case "$platform" in
             -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF -DZSTD_LEGACY_SUPPORT=OFF
         for f in libz.a libzstd.a; do test -f "$out/lib/$f"; done
         ;;
-    *) die "platform is macos-aarch64, linux-x86_64, linux-aarch64 or windows-x86_64" ;;
+    *) die "platform is macos-aarch64, linux-x86_64, linux-aarch64, windows-x86_64 or windows-aarch64" ;;
 esac
 # The static libraries, and their headers: a link needs nothing else.
 find "$out/lib" -mindepth 1 ! -name "*.a" ! -name "*.lib" -exec rm -rf {} +

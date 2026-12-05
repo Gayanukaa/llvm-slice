@@ -4,31 +4,32 @@
 # compiler-rt and libunwind (llvm-mingw's toolchain, MSYS2's CLANG64), the C++
 # runtime of every other neojac platform.
 #
-#   llvm/windows.sh <install> [<targets>]
+#   llvm/windows.sh <install> [<targets> [x86_64|aarch64]]
 #
 # Installs the dev surface into <install>, the tree scripts/repackage.jac
 # --work-dir packs as a slice: lib/ (the archives, lib/cmake/, Clang's resource
 # headers), include/ and nothing else. <targets> is LLVM_TARGETS_TO_BUILD
-# (default: all).
+# (default: all). The last argument is the Windows architecture (x86_64).
 #
-# The compiler is the LLVM release's Clang, for x86_64-w64-mingw32, against
+# The compiler is the LLVM release's Clang, for <arch>-w64-mingw32, against
 # what runtimes/mingw.sh builds (the sysroot, compiler-rt's builtins and the
 # C++ runtime), so the archives use the C++ runtime a consumer links them with:
 # runtimes/llvm-runtimes.sh's libc++ for the target, which the runtimes slice
 # ships. LLVM compresses with zlib and zstd, the static builds
 # runtimes/host-libs.sh makes for Windows, which the runtimes slice ships as
-# host/windows-x86_64/. No other external library is referenced.
+# host/windows-<arch>/. No other external library is referenced.
 RUNTIMES_DIR="$(cd "$(dirname "$0")/../runtimes" && pwd)"
 . "$RUNTIMES_DIR/lib.sh"
 install="$(mkdir -p "$1" && cd "$1" && pwd)"
 targets="${2:-all}"
+arch="${3:-x86_64}"
 llvm_toolchain
 llvm_sources
 
-triple=x86_64-w64-mingw32
-mingw="$WORK/mingw"
-sh "$RUNTIMES_DIR/mingw.sh" "$mingw"
-MINGW_SYSROOT="$mingw" sh "$RUNTIMES_DIR/host-libs.sh" windows-x86_64 "$WORK/host-windows-x86_64"
+triple="$arch-w64-mingw32"
+mingw="$WORK/mingw-$arch"
+sh "$RUNTIMES_DIR/mingw.sh" "$mingw" "$arch"
+MINGW_SYSROOT="$mingw" sh "$RUNTIMES_DIR/host-libs.sh" "windows-$arch" "$WORK/host-windows-$arch"
 
 # CMake takes one path per compiler. The C++ runtime is named outright: its
 # headers ahead of the C library's, and its libraries when a configure check
@@ -41,10 +42,10 @@ base="--target=$triple --sysroot=$mingw -fuse-ld=lld -rtlib=compiler-rt -unwindl
 printf '#!/bin/sh\nexec "%s/bin/clang" %s "$@"\n' "$LLVM" "$base" > "$wrap/cc"
 printf '#!/bin/sh\nexec "%s/bin/clang++" %s -nostdinc++ -isystem "%s/include/c++/v1" -nostdlib++ "$@" -L"%s/lib" -lc++ -lc++abi -lunwind\n' \
     "$LLVM" "$base" "$cxx" "$cxx" > "$wrap/c++"
-printf '#!/bin/sh\nexec "%s/bin/llvm-windres" --target=pe-x86-64 -I"%s/%s/include" "$@"\n' "$LLVM" "$mingw" "$triple" > "$wrap/rc"
+printf '#!/bin/sh\nexec "%s/bin/llvm-windres" --target=%s -I"%s/%s/include" "$@"\n' "$LLVM" "$triple" "$mingw" "$triple" > "$wrap/rc"
 chmod +x "$wrap/cc" "$wrap/c++" "$wrap/rc"
 
-build="$WORK/llvm-windows"
+build="$WORK/llvm-windows-$arch"
 rm -rf "$build" "$install"
 mkdir -p "$install"
 # Static archives only, no shared libLLVM, no tools, tests or examples: what
@@ -54,13 +55,13 @@ cmake -G Ninja -S "$LLVM_SRC/llvm" -B "$build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$install" \
     -DCMAKE_SYSTEM_NAME=Windows \
-    -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+    -DCMAKE_SYSTEM_PROCESSOR="$arch" \
     -DCMAKE_C_COMPILER="$wrap/cc" \
     -DCMAKE_CXX_COMPILER="$wrap/c++" \
     -DCMAKE_RC_COMPILER="$wrap/rc" \
     -DCMAKE_AR="$LLVM/bin/llvm-ar" \
     -DCMAKE_RANLIB="$LLVM/bin/llvm-ranlib" \
-    -DLLVM_HOST_TRIPLE=x86_64-w64-windows-gnu \
+    -DLLVM_HOST_TRIPLE="$arch-w64-windows-gnu" \
     -DLLVM_TARGETS_TO_BUILD="$targets" \
     -DLLVM_ENABLE_PROJECTS="clang;lld" \
     -DLLVM_ENABLE_RUNTIMES="" \
@@ -80,7 +81,7 @@ cmake -G Ninja -S "$LLVM_SRC/llvm" -B "$build" \
     -DLLVM_ENABLE_ZLIB=FORCE_ON \
     -DLLVM_ENABLE_ZSTD=FORCE_ON \
     -DLLVM_USE_STATIC_ZSTD=ON \
-    -DCMAKE_PREFIX_PATH="$WORK/host-windows-x86_64" \
+    -DCMAKE_PREFIX_PATH="$WORK/host-windows-$arch" \
     -DLLVM_ENABLE_LIBXML2=OFF \
     -DLLVM_ENABLE_TERMINFO=OFF \
     -DLLVM_ENABLE_LIBEDIT=OFF \
@@ -106,4 +107,4 @@ for lib in LLVMCore LLVMSupport clangBasic clangDriver clangFrontend clangCodeGe
 done
 test -f "$install/include/clang/Driver/Driver.h"
 test -f "$install/lib/clang/${LLVM_VERSION%%.*}/include/stddef.h"
-log "x86_64-windows: $(ls "$install/lib"/*.a | wc -l) archives, $(du -sh "$install/lib" | cut -f1)"
+log "$arch-windows: $(ls "$install/lib"/*.a | wc -l) archives, $(du -sh "$install/lib" | cut -f1)"

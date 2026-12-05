@@ -6,7 +6,7 @@
 #   runtimes/llvm-runtimes.sh <triple> <out> builtins|cxx
 #
 # <triple> is x86_64-linux-musl, aarch64-linux-musl, x86_64-linux-gnu,
-# aarch64-linux-gnu, x86_64-w64-mingw32, arm64-apple-macosx or
+# aarch64-linux-gnu, {x86_64,aarch64}-w64-mingw32, arm64-apple-macosx or
 # x86_64-apple-macosx. The target's C library comes from the environment:
 #
 #   LIBC_INCLUDES  include directories, in search order (Linux targets)

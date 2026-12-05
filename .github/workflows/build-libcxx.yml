@@ -41,12 +41,12 @@ name: Build libc++ LLVM slice
 # GitHub-hosted ubuntu-24.04-arm runner (no cross build -- only the glibc floor
 # and C++ runtime differ from the host).
 #
-# The Windows slice (`x86_64-windows-libcxx-lld`) is libc++ too: the official
+# The Windows slices (`<arch>-windows-libcxx-lld`) are libc++ too: the official
 # Windows release is built for MSVC's C++ ABI and runtime, which a mingw-w64
 # toolchain (Clang, LLD, libc++, the Universal CRT) cannot link. llvm/windows.sh
-# cross-builds it on Linux with the release's Clang against the runtimes
+# cross-builds them on Linux with the release's Clang against the runtimes
 # slice's own mingw-w64 and libc++ builds, and zlib and zstd from
-# runtimes/host-libs.sh (host/windows-x86_64/ in the runtimes slice).
+# runtimes/host-libs.sh (host/windows-<arch>/ in the runtimes slice).
 #
 # Select the slices with the `platforms` input.
 
@@ -60,7 +60,7 @@ on:
       platforms:
         description: "Which slice(s) to build"
         type: choice
-        options: [all, linux, linux-x86_64, linux-aarch64, windows-x86_64]
+        options: [all, linux, linux-x86_64, linux-aarch64, windows, windows-x86_64, windows-aarch64]
         default: "all"
       targets:
         description: "LLVM_TARGETS_TO_BUILD (semicolon-separated, or all)"
@@ -96,7 +96,7 @@ env:
 
 jobs:
   build:
-    if: inputs.platforms != 'windows-x86_64'
+    if: ${{ !startsWith(inputs.platforms, 'windows') }}
     strategy:
       fail-fast: false
       matrix:
@@ -315,15 +315,19 @@ jobs:
           retention-days: 7
 
   windows:
-    # The Windows slice, cross-built on Linux by llvm/windows.sh: mingw-w64
+    # The Windows slices, cross-built on Linux by llvm/windows.sh: mingw-w64
     # against the Universal CRT, with LLVM's libc++ (the runtimes slice's C++
-    # runtime for x86_64-windows-gnu), the toolchain neojac builds every Windows
+    # runtime for <arch>-windows-gnu), the toolchain neojac builds every Windows
     # program with. LLD's libraries are always in it.
-    if: inputs.platforms == 'all' || inputs.platforms == 'windows-x86_64'
+    if: inputs.platforms == 'all' || startsWith(inputs.platforms, 'windows')
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON('{"all":["x86_64","aarch64"],"windows":["x86_64","aarch64"],"windows-x86_64":["x86_64"],"windows-aarch64":["aarch64"]}')[inputs.platforms] }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      SLICE_TRIPLE: "x86_64-windows-libcxx-lld${{ inputs.revision != '1' && format('-r{0}', inputs.revision) || '' }}"
+      SLICE_TRIPLE: "${{ matrix.arch }}-windows-libcxx-lld${{ inputs.revision != '1' && format('-r{0}', inputs.revision) || '' }}"
     steps:
       - name: Free disk space
         run: |
@@ -356,7 +360,7 @@ jobs:
           set -euo pipefail
           [ "${{ inputs.version }}" = "$(sed -n 's/^LLVM_VERSION=//p' runtimes/lib.sh)" ] \
             || { echo "::error::llvm/windows.sh builds the LLVM runtimes/lib.sh pins"; exit 1; }
-          sh llvm/windows.sh "$WORK/llvm-install" "${{ inputs.targets }}"
+          sh llvm/windows.sh "$WORK/llvm-install" "${{ inputs.targets }}" "${{ matrix.arch }}"
 
       - name: Repackage built tree into a dev slice
         run: |
