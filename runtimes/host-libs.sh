@@ -10,10 +10,11 @@
 #       their glibc 2.17 floor, position-independent (a consumer links them
 #       into a shared library with the archives): Zig's cc, the compiler that
 #       builds those slices, from any Linux host
-#   runtimes/host-libs.sh windows-<arch> <out>   x86_64 or aarch64: zlib and
+#   runtimes/host-libs.sh windows-x86_64 <out>   zlib (its MinGW makefile) and
 #       zstd for the Windows libc++ slice (llvm/windows.sh): the LLVM release's
 #       Clang against the mingw-w64 runtimes/mingw.sh builds (MINGW_SYSROOT
 #       names its <out>), from Linux
+#   runtimes/host-libs.sh windows-aarch64 <out>  the same for ARM64 Windows
 #
 # Writes the static libraries to <out>/lib and their headers to <out>/include,
 # which a build of LLVM against them reads.
