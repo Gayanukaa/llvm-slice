@@ -1,0 +1,18 @@
+Node's precompiled header is MSBuild's (msvs_precompiled_header and _source);
+gyp's make has no such thing and compiles its source, tools/msvs/pch/
+node_pch.cc, as one more translation unit of every target that includes
+node.gypi, node_base among them, whose sources it then names outside Node's
+src/. Only an MSVC build takes it, as MSYS2's 0201 does for V8's (v8_pch).
+diff --git a/node.gypi b/node.gypi
+index cc06255..3c33e99 100644
+--- a/node.gypi
++++ b/node.gypi
+@@ -76,7 +76,7 @@
+         '_UNICODE=1',
+       ],
+       'conditions': [
+-          ['clang != 1 or use_ccache_win != 1', {
++          ['OS == "msvc" and (clang != 1 or use_ccache_win != 1)', {
+             'msvs_precompiled_header': 'tools/msvs/pch/node_pch.h',
+             'msvs_precompiled_source': 'tools/msvs/pch/node_pch.cc',
+             'sources': [

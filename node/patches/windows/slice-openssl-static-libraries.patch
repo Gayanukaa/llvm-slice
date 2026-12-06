@@ -1,0 +1,17 @@
+What a static OpenSSL (the clibs slice's libcrypto.a, OpenSSL's mingw64 build)
+links besides itself: its Configure's ex_libs for mingw, -lws2_32 -lgdi32
+-lcrypt32. MSYS2 links OpenSSL's DLLs, which carry their own imports, and adds
+-lcrypt32 alone (0027).
+diff --git a/node.gypi b/node.gypi
+index c5dd0ae9..cc062552 100644
+--- a/node.gypi
++++ b/node.gypi
+@@ -85,7 +85,7 @@
+             ],
+           }],
+           ['node_shared_openssl=="true"', {
+-            'libraries': [ '-lcrypt32' ],
++            'libraries': [ '-lcrypt32', '-lgdi32', '-lws2_32' ],
+           }],
+       ]
+     }, { # POSIX

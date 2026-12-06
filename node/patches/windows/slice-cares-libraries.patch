@@ -1,0 +1,18 @@
+c-ares names the Win32 libraries as MSVC's link does (-lws2_32.lib); as -l
+names, a GNU link finds them. MSYS2 builds against its system c-ares and never
+meets this.
+diff --git a/deps/cares/cares.gyp b/deps/cares/cares.gyp
+index fee055c0..dfd8a2fb 100644
+--- a/deps/cares/cares.gyp
++++ b/deps/cares/cares.gyp
+@@ -198,8 +198,8 @@
+           ],
+           'include_dirs': [ 'config/win32' ],
+           'libraries': [
+-            '-lws2_32.lib',
+-            '-liphlpapi.lib'
++            '-lws2_32',
++            '-liphlpapi'
+           ],
+         }, {
+           # Not Windows i.e. POSIX

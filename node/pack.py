@@ -3,8 +3,9 @@
     python3 node/pack.py <node> <platform> <out>
 
 <node> is an unpacked Node release, configured and built by node/build.sh
-(out/Release/ holds the build; out/*.mk are gyp's make files, which say what
-each target compiles and links). Writes, under <out>/node/:
+(out/Release/ holds the build; out/*.mk, or on Windows the *.mk at the tree's
+top, are gyp's make files, which say what each target compiles and links).
+Writes, under <out>/node/:
 
   <platform>/lib/          the static libraries `node` links that the toolchain
                            ships prebuilt: V8 and what V8 is built on, ICU,
@@ -58,6 +59,21 @@ def die(msg):
     sys.exit(f"node/pack.py: {msg}")
 
 
+def posix_rel(path, start):
+    """`path` relative to `start`, with forward slashes, as build.json names
+    every path whatever platform the slice was built on (Windows' Python
+    writes its own separator)."""
+    return os.path.relpath(path, start).replace(os.sep, "/")
+
+
+def make_dir_path(word, mk_dir, node, build):
+    """A directory a make file names ($(srcdir)/..., $(obj)/..., or a path
+    relative to where make runs, as gyp writes one on Windows) as an
+    absolute, normalized path."""
+    d = word.replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj"))
+    return os.path.normpath(d if os.path.isabs(d) else os.path.join(mk_dir, d))
+
+
 def mk_list(text, name):
     """The words of the make variable `name` (a `name := \\` list)."""
     m = re.search(rf"^{re.escape(name)} :=(.*?)(?:\n\n|\n[A-Za-z#])", text, re.M | re.S)
@@ -69,12 +85,17 @@ def mk_list(text, name):
 def whole_archive(thin, out):
     """`thin`, an archive gyp's make writes thin (naming its members' objects
     where they are), as an ordinary one holding them, at `out`; an ordinary
-    archive (cargo's) as it is; either without debug information. AR names
-    the archiver (the LLVM release's llvm-ar)."""
+    archive (cargo's) as it is, or, when it holds import members (Rust's
+    raw-dylib imports on Windows), made again from its members; each without
+    debug information. AR names the archiver (the LLVM release's llvm-ar)."""
     with open(thin, "rb") as f:
         magic = f.read(8)
     if magic == b"!<arch>\n":
         # Already an ordinary archive (cargo's).
+        members = archive_members(thin)
+        if any(is_import_member(data) for _, data in members):
+            strip_members(members, out)
+            return
         shutil.copyfile(thin, out)
     else:
         ar = os.environ.get("AR", "ar").split()
@@ -83,12 +104,96 @@ def whole_archive(thin, out):
         members = [m if os.path.isabs(m) else os.path.join(base, m) for m in listed]
         if os.path.exists(out):
             os.remove(out)
-        subprocess.run(ar + ["rcsD", out] + members, check=True)
+        # The members in a response file: V8's archives name more than a
+        # command line holds on Windows (32767 characters).
+        rsp = out + ".members"
+        with open(rsp, "w") as f:
+            f.write("\n".join(m.replace(os.sep, "/") for m in members) + "\n")
+        subprocess.run(ar + ["rcsD", out, "@" + rsp], check=True)
+        os.remove(rsp)
     # Without debug information, as every slice ships its libraries: Node's
     # build compiles macOS with -gdwarf-2 (gyp's Xcode default), which makes
     # V8's archives gigabytes. STRIP names the stripper (the LLVM release's
     # llvm-strip).
     subprocess.run(os.environ.get("STRIP", "strip").split() + ["--strip-debug", out], check=True)
+
+
+def archive_members(path):
+    """An ordinary archive's members, in order, as (name, bytes): the GNU and
+    COFF formats' (a name ending in '/', or '/<offset>' into the '//' table,
+    where GNU ends a name with '/\\n' and COFF with a NUL) and the BSD
+    format's ('#1/<length>', the name before the data); the symbol tables
+    left out."""
+    with open(path, "rb") as f:
+        data = f.read()
+    members = []
+    names = b""
+    k = 8
+    while k + 60 <= len(data):
+        header = data[k : k + 60]
+        raw = header[:16].decode().rstrip()
+        size = int(header[48:58].decode())
+        body = data[k + 60 : k + 60 + size]
+        k += 60 + size + (size & 1)
+        if raw in ("/", "/SYM64/") or raw.startswith("__.SYMDEF"):
+            continue
+        if raw == "//":
+            names = body
+            continue
+        if raw.startswith("#1/"):
+            n = int(raw[3:])
+            name, body = body[:n].rstrip(b"\0").decode(), body[n:]
+            if name.startswith("__.SYMDEF"):
+                continue
+        elif raw.startswith("/"):
+            # GNU ends a long name with "/\n", COFF with a NUL.
+            start = int(raw[1:])
+            end = min(e for e in (names.find(b"/\n", start), names.find(b"\0", start)) if e >= 0)
+            name = names[start:end].decode()
+        else:
+            name = raw[:-1] if raw.endswith("/") else raw
+        members.append((name, body))
+    return members
+
+
+def is_import_member(data):
+    """Whether an archive member is a COFF short import object (an import
+    library's entry for one function of a DLL: Sig1 0, Sig2 0xFFFF, version
+    0; a bigobj object shares the signatures with version 2), which Rust
+    writes into a staticlib for each raw-dylib import on Windows."""
+    return data[:6] == b"\0\0\xff\xff\0\0"
+
+
+def strip_members(members, out):
+    """An archive at `out` of `members` (archive_members'), in their order,
+    each object without debug information and each import member as it is:
+    a stripper refuses an archive holding import members."""
+    work = out + ".members.d"
+    if os.path.isdir(work):
+        shutil.rmtree(work)
+    paths = []
+    objects = []
+    for k, (name, data) in enumerate(members):
+        d = os.path.join(work, str(k))
+        os.makedirs(d)
+        path = os.path.join(d, os.path.basename(name))
+        with open(path, "wb") as f:
+            f.write(data)
+        paths.append(path)
+        if not is_import_member(data):
+            objects.append(path)
+    strip_rsp = os.path.join(work, "strip.rsp")
+    with open(strip_rsp, "w") as f:
+        f.write("\n".join(p.replace(os.sep, "/") for p in objects) + "\n")
+    subprocess.run(os.environ.get("STRIP", "strip").split() + ["--strip-debug", "@" + strip_rsp], check=True)
+    ar_rsp = os.path.join(work, "ar.rsp")
+    with open(ar_rsp, "w") as f:
+        f.write("\n".join(p.replace(os.sep, "/") for p in paths) + "\n")
+    if os.path.exists(out):
+        os.remove(out)
+    ar = os.environ.get("AR", "ar").split()
+    subprocess.run(ar + ["rcsD", out, "@" + ar_rsp], check=True)
+    shutil.rmtree(work)
 
 
 def depfile_paths(text):
@@ -133,11 +238,11 @@ def target_facts(mk_dir, build, node, gen, mk_names, gen_sources):
         for w in mk_list(text, "INCS_Release"):
             if not w.startswith("-I"):
                 continue
-            d = os.path.normpath(w[2:].replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj")))
+            d = make_dir_path(w[2:], mk_dir, node, build)
             if d.startswith(gen + os.sep) or d == gen:
-                d = "gen/" + os.path.relpath(d, gen) if d != gen else "gen"
+                d = "gen/" + posix_rel(d, gen) if d != gen else "gen"
             elif any(d == t or d.startswith(t + os.sep) for t in [os.path.join(node, "src"), os.path.join(node, "deps", "uv")]):
-                d = os.path.relpath(d, node)
+                d = posix_rel(d, node)
             else:
                 d = "include"
             if d not in facts["include"]:
@@ -152,7 +257,10 @@ def main():
     platform = sys.argv[2]
     build = os.path.join(node, "out", "Release")
     gen = os.path.join(build, "obj", "gen")
-    mk_dir = os.path.join(node, "out")
+    # Where gyp wrote the make files, and where make ran (the depfiles'
+    # relative paths start there): tools/gyp_node.py has gyp write them into
+    # out/, but on Windows (a win32 Python) into the tree's top.
+    mk_dir = node if platform.startswith("windows-") else os.path.join(node, "out")
     with open(os.path.join(mk_dir, "node.target.mk")) as f:
         node_mk = f.read()
     with open(os.path.join(mk_dir, "node_base.target.mk")) as f:
@@ -198,6 +306,12 @@ def main():
         elif inside and os.path.basename(w) in archives and os.path.basename(w) not in whole:
             whole.append(os.path.basename(w))
     libs = [w[2:] for w in mk_list(node_mk, "LIBS") if w.startswith("-l")]
+    # mingw-w64: -pthread on the link is winpthreads (-lpthread), which the
+    # driver's defaults do not link and Node's C++ needs (V8's Abseil keeps
+    # its per-thread identity in a pthread key there). On Linux and macOS
+    # the threads are the C library's, which every program links.
+    if platform.startswith("windows-") and "-pthread" in flags and "pthread" not in libs:
+        libs.append("pthread")
     # Static libraries `node` links by path in LIBS: the Rust crates V8's
     # Temporal is built on (libnode_crates.a, cargo's).
     for w in mk_list(node_mk, "LIBS"):
@@ -223,8 +337,7 @@ def main():
     for w in mk_list(base_mk, "INCS_Release"):
         if not w.startswith("-I"):
             continue
-        d = w[2:].replace("$(srcdir)", node).replace("$(obj)", os.path.join(build, "obj"))
-        roots.append(os.path.normpath(d))
+        roots.append(make_dir_path(w[2:], mk_dir, node, build))
     own = [os.path.join(node, "src"), os.path.join(node, "deps", "uv"), gen]
     placed = {}
     reads = {"node": set(), "uv": set()}
@@ -238,7 +351,7 @@ def main():
                         for p in depfile_paths(f.read()):
                             p = os.path.normpath(p if os.path.isabs(p) else os.path.join(mk_dir, p))
                             if p.startswith(os.path.join(node, "deps", "uv") + os.sep):
-                                reads["uv"].add(os.path.relpath(p, node))
+                                reads["uv"].add(posix_rel(p, node))
             continue
         if "/obj.target/node_base/" not in target and "/obj.target/libnode/" not in target:
             continue
@@ -256,7 +369,7 @@ def main():
                         shutil.copyfile(p, os.path.join(dest, "gen", rel))
                         continue
                     if any(p.startswith(o + os.sep) for o in own):
-                        reads["node"].add(os.path.relpath(p, node))
+                        reads["node"].add(posix_rel(p, node))
                         continue
                     root = max((r for r in roots if p.startswith(r + os.sep)), key=len, default="")
                     if root == "":
