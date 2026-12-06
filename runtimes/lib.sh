@@ -18,6 +18,21 @@ SRC_CACHE="${SRC_CACHE:-$WORK/src}"
 LLVM_VERSION=22.1.8
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)}"
 mkdir -p "$WORK" "$SRC_CACHE"
+# Under MSYS2 or Git Bash (Windows), the scratch and cache directories as
+# Windows paths (native_dir), which the native programs a build runs read.
+if command -v cygpath > /dev/null 2>&1; then
+    WORK="$(cygpath -m "$WORK")"
+    SRC_CACHE="$(cygpath -m "$SRC_CACHE")"
+fi
+
+# native_dir <dir>: <dir>'s absolute path as the host's own programs take
+# it: on Windows (MSYS2, Git Bash) a Windows path with forward slashes
+# (D:/a/...), which native programs (Clang, a MinGW Python, cargo) read and
+# the shell takes too; elsewhere the shell's.
+native_dir() {
+    if command -v cygpath > /dev/null 2>&1; then cygpath -m "$(cd "$1" && pwd)"
+    else (cd "$1" && pwd); fi
+}
 
 log() { printf '%s: %s\n' "$(basename "$0")" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
@@ -74,6 +89,7 @@ llvm_toolchain() {
         Linux-x86_64) name="LLVM-$LLVM_VERSION-Linux-X64" ;;
         Linux-aarch64) name="LLVM-$LLVM_VERSION-Linux-ARM64" ;;
         Darwin-arm64) name="LLVM-$LLVM_VERSION-macOS-ARM64" ;;
+        MINGW*-x86_64 | MSYS*-x86_64) name="LLVM-$LLVM_VERSION-Windows-X64" ;;
         *) die "no LLVM release for $(uname -s)-$(uname -m)" ;;
     esac
     LLVM="$WORK/llvm"

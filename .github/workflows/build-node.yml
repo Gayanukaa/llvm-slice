@@ -9,13 +9,15 @@ name: Build Node slice
 #   node/<platform>/{lib,include,gen,build.json}
 #                      V8, ICU and Node's other dependencies prebuilt, their
 #                      headers, what Node's build generates, and how Node's
-#                      own C++ is compiled, for linux-x86_64, linux-aarch64
-#                      and macos-aarch64
+#                      own C++ is compiled, for linux-x86_64, linux-aarch64,
+#                      macos-aarch64 and windows-x86_64
 #   node/npm/, node/LICENSE, node/SOURCES.txt
 #
 # Built with the runtimes slice's libc++ and against the clibs slice's
 # libraries, the releases neojac pins (the inputs below). node/README.md has
-# the layout and how it is made.
+# the layout and how it is made. Windows' is built natively, in MSYS2's
+# CLANG64 shell (its make, patch and MinGW Python), by the LLVM release's
+# Clang against the runtimes slice's mingw-w64.
 #
 # Pull requests that touch the build run it without publishing.
 
@@ -30,6 +32,10 @@ on:
         description: "Build and check the slice, but do not publish it"
         type: boolean
         default: true
+      only:
+        description: "Build this platform's part alone (a platform name), and neither pack nor publish; empty builds every part"
+        type: string
+        default: ""
   pull_request:
     paths:
       - "node/**"
@@ -57,17 +63,33 @@ env:
   CLIBS_ZIP: clibs-2026.11-dev.zip
 
 jobs:
+  # The platforms to build: every one, or the one `only` names.
+  platforms:
+    runs-on: ubuntu-24.04
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - id: pick
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -eu
+          all='[
+            {"platform": "linux-x86_64", "runner": "ubuntu-24.04"},
+            {"platform": "linux-aarch64", "runner": "ubuntu-24.04-arm"},
+            {"platform": "macos-aarch64", "runner": "macos-26"},
+            {"platform": "windows-x86_64", "runner": "windows-2025"}
+          ]'
+          include="$(echo "$all" | jq -c --arg only "${ONLY:-}" 'map(select($only == "" or .platform == $only))')"
+          [ "$include" != "[]" ] || { echo "::error::no platform $ONLY"; exit 1; }
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: [platforms]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x86_64
-            runner: ubuntu-24.04
-          - platform: linux-aarch64
-            runner: ubuntu-24.04-arm
-          - platform: macos-aarch64
-            runner: macos-26
+        include: ${{ fromJSON(needs.platforms.outputs.include) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
@@ -75,6 +97,11 @@ jobs:
       SRC_CACHE: ${{ github.workspace }}/../src
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The patches' sha256s and the shell scripts are the repository's
+      # bytes, not Git for Windows' CRLF checkout of them.
+      - name: Check out as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Free disk space
         if: runner.os == 'Linux'
@@ -84,11 +111,19 @@ jobs:
           path: ${{ env.SRC_CACHE }}
           key: node-src-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node/sources.txt', 'runtimes/sources.txt') }}
       - name: Rust
+        shell: bash
         run: |
           set -eu
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
+          # Windows: the crates are compiled for the ABI of the rest of Node,
+          # mingw-w64 with LLVM's libc++ (gnullvm); the host's (MSVC) Rust
+          # builds their build scripts and macros.
+          if [ "$RUNNER_OS" = Windows ]; then
+            rustup target add --toolchain "$RUST_VERSION" x86_64-pc-windows-gnullvm
+          fi
       - name: The runtimes and clibs slices
+        if: runner.os != 'Windows'
         run: |
           set -eu
           mkdir -p ../slices/runtimes ../slices/clibs
@@ -100,6 +135,7 @@ jobs:
           unzip -q -o "../slices/$RUNTIMES_ZIP" -d ../slices/runtimes
           unzip -q -o "../slices/$CLIBS_ZIP" -d ../slices/clibs
       - name: Node for ${{ matrix.platform }}
+        if: runner.os != 'Windows'
         run: |
           set -eu
           sh node/build.sh "${{ matrix.platform }}" "../slices/clibs/clibs/${{ matrix.platform }}" ../slices/runtimes out
@@ -107,6 +143,91 @@ jobs:
           # extended attributes on macOS, which the job that unpacks this
           # would write as files.
           COPYFILE_DISABLE=1 tar -czf node.tar.gz -C out .
+      - name: The runtimes and clibs slices (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p ../slices
+          gh release download "$RUNTIMES_RELEASE" -R "$GITHUB_REPOSITORY" -p "$RUNTIMES_ZIP" -D ../slices
+          gh release download "$CLIBS_RELEASE" -R "$GITHUB_REPOSITORY" -p "$CLIBS_ZIP" -D ../slices
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: CLANG64
+          update: false
+          # MSYS2's make, patch and tools, and its MinGW Python, which Node's
+          # MinGW support tests for; not its Clang: the LLVM release's builds.
+          install: >-
+            make
+            patch
+            tar
+            xz
+            curl
+            mingw-w64-clang-x86_64-python
+            mingw-w64-clang-x86_64-ccache
+      # The compiler cache of the last Windows build, kept whether or not
+      # that build got through (a run saves its own, below).
+      - name: Compiler cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/node-ccache
+          key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: node-ccache-windows-x86_64-
+      - name: Node for windows-x86_64
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -eu
+          export WORK="$(cygpath -m "$WORK")" SRC_CACHE="$(cygpath -m "$SRC_CACHE")"
+          # cargo (rustup's) beside MSYS2's own programs.
+          export PATH="$PATH:$(cygpath -u "$USERPROFILE/.cargo/bin")"
+          # What the Windows build reads of the slices: libc++, mingw-w64
+          # and the target's runtime; the clibs for Windows.
+          # (Python's zipfile: MSYS2's unzip matched none of libcxx/'s
+          # members by a pattern.)
+          mkdir -p ../slices/runtimes ../slices/clibs
+          python3 -I -c 'import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith(tuple(sys.argv[3:]))])' \
+            "../slices/$RUNTIMES_ZIP" ../slices/runtimes libcxx/ libunwind/ libc/include/mingw-w64/ targets/x86_64-windows-gnu/
+          python3 -I -c 'import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith(tuple(sys.argv[3:]))])' \
+            "../slices/$CLIBS_ZIP" ../slices/clibs clibs/windows-x86_64/
+          test -f ../slices/runtimes/libcxx/include/vector
+          test -f ../slices/runtimes/targets/x86_64-windows-gnu/include/__config_site
+          df -h .
+          # Each compile through ccache, which knows the compiler by the
+          # LLVM release it is (it is unpacked again by every run).
+          export COMPILER_LAUNCHER="$(cygpath -m "$(command -v ccache)")"
+          export CCACHE_DIR="$(cygpath -m "$RUNNER_TEMP/node-ccache")"
+          export CCACHE_COMPILERCHECK="string:$(grep '^LLVM_VERSION=' runtimes/lib.sh)" CCACHE_MAXSIZE=8G
+          ccache -z
+          sh node/build.sh windows-x86_64 ../slices/clibs/clibs/windows-x86_64 ../slices/runtimes out
+          tar -czf node.tar.gz -C out .
+          # The node.exe the build made, for trying it and Node's own tests
+          # on Windows; not part of the slice.
+          mkdir -p node-exe
+          cp "$WORK/node/out/Release/node.exe" node-exe/
+      - name: Compiler cache statistics (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: msys2 {0}
+        run: CCACHE_DIR="$(cygpath -m "$RUNNER_TEMP/node-ccache")" ccache -s || true
+      - name: Save the compiler cache (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/node-ccache
+          key: node-ccache-windows-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: node.exe (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: node-exe-${{ matrix.platform }}
+          path: node-exe/node.exe
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: node-${{ matrix.platform }}
@@ -115,6 +236,8 @@ jobs:
 
   pack:
     needs: [build]
+    # A one-platform build (`only`) is a check of that part, not a slice.
+    if: ${{ !inputs.only }}
     runs-on: ubuntu-24.04
     env:
       REVISION: ${{ inputs.revision || '0' }}
@@ -132,7 +255,7 @@ jobs:
           set -eu
           mkdir -p tree
           for a in artifacts/*/*.tar.gz; do tar -xzf "$a" -C tree; done
-          for p in linux-x86_64 linux-aarch64 macos-aarch64; do
+          for p in linux-x86_64 linux-aarch64 macos-aarch64 windows-x86_64; do
             for f in build.json gen/node_javascript.cc gen/node_snapshot.cc lib/libv8_base_without_compiler.a; do
               test -f "tree/node/$p/$f" || { echo "::error::no node/$p/$f"; exit 1; }
             done

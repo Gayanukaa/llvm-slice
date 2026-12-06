@@ -1,0 +1,39 @@
+Node's Rust crates (Temporal) for the ABI the rest of Node is compiled for:
+mingw-w64 with LLVM's libc++ and libunwind is Rust's *-pc-windows-gnullvm,
+whatever the host rustc is (MSYS2's 0113 takes rustc's host tuple, which is
+gnullvm for CLANG64's own Rust but msvc for rustup's default on Windows). The
+staticlib needs no linker; a host build script or proc macro is linked by the
+host toolchain's. Rust's standard library imports WaitOnAddress and its kin
+from the synchronization library: -lsynchronization, as MSYS2's 0117 adds (its
+-l:libws2_32.a, a second winsock after Rust's library for GNU ld's one pass, is
+not needed by LLD, which resolves archives in any order, and would put a
+":libws2_32.a" among the libraries build.json names).
+diff --git a/configure.py b/configure.py
+index 93cebb6b..c630f551 100755
+--- a/configure.py
++++ b/configure.py
+@@ -1942,8 +1942,8 @@ def configure_node(o):
+     o['variables']['cargo_rust_target'] = \
+       'aarch64-pc-windows-msvc' if target_arch == 'arm64' else 'x86_64-pc-windows-msvc'
+     if os.environ.get('MSYSTEM'):
+-      o['variables']['cargo_rust_target'] = subprocess.check_output(
+-        ['rustc', '--print=host-tuple'], text=True).strip()
++      o['variables']['cargo_rust_target'] = \
++        'aarch64-pc-windows-gnullvm' if target_arch == 'arm64' else 'x86_64-pc-windows-gnullvm'
+   # Always set the Rust target for x64 macOS in case we will be building
+   # under Rosetta 2.
+   if flavor == 'mac' and target_arch == 'x64':
+diff --git a/deps/crates/crates.gyp b/deps/crates/crates.gyp
+index 47983e4d..ef30b80c 100644
+--- a/deps/crates/crates.gyp
++++ b/deps/crates/crates.gyp
+@@ -67,6 +67,9 @@
+               '-luserenv'
+             ],
+           }],
++          ['OS=="win" and OS!="msvc"', {
++            'libraries': [ '-lsynchronization' ],
++          }],
+         ],
+       },
+       'conditions': [

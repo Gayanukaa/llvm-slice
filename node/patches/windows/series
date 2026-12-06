@@ -1,0 +1,53 @@
+# The patches node/build.sh applies to Node's tree for windows-x86_64, in this
+# order, each with `patch -p1` in <dir> (from the tree's top); the build stops
+# when one's sha256 differs or one does not apply.
+#
+#   <file> <sha256> <dir> <origin>
+#
+# MSYS2's (msys2/MINGW-packages, mingw-w64-nodejs/, at 4f34fdba, the last
+# commit of its 26.13 package: nodejs 26.13.1-3, CLANG64), byte for byte, the
+# files its PKGBUILD pins by these sha256s; they apply to 26.13.0 with offsets.
+# MSYS2's that are not here: 0002 (its system ICU; the slice bundles ICU),
+# 0006 (_WIN32_WINNT=0x0603 for Node's C++, below mingw-w64's own 0x0A00, the
+# Windows 10 Node supports), 0010 (test expectations), 0011 (the host's
+# architecture, which configure.py finds without it), 0012, 0013 and 0025
+# (npm's installed layout under MSYS2), 0023 (GCC), 0103 (node-gyp for MSYS2's
+# installed Node), 0111 (GCC), 0115 (LIEF, not built), 0116 (the bundled
+# libffi, not built: the clibs slice's is linked), 0117 (its library for Rust's
+# standard library is in slice-rust-gnullvm.patch), 0202 (GN files, which
+# Node's gyp build does not read).
+#
+# The slice's own (origin "llvm-slice") are for what MSYS2 never builds, each
+# file saying why: bundled ICU and c-ares, a static OpenSSL, Rust's
+# gnullvm target, and the links that take a library whole under gyp's make.
+0004-Define-localtime_s-for-MinGW.patch 19b95bb9882c4e952d667279c4652384e7f4b3c2b9d190c73398d2a82692be80 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0004-Define-localtime_s-for-MinGW.patch
+0005-Remove-.lib-suffix-on-linked-libraries.patch df4ee2b86ebb029d26d65480c758e33e6d30a8423235b168f7bcf6ffaf963e67 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0005-Remove-.lib-suffix-on-linked-libraries.patch
+0007-Skip-sys-resource-and-unneeded-includes.patch 23138078f8efb7ef06bfe379f7ffbcbd2f7db226dadf6ba8eaad336073464ff5 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0007-Skip-sys-resource-and-unneeded-includes.patch
+0008-Link-with-municode-and-extern-wmain-for-Unicode.patch 5aebfe691da27da4f45cf417a1aa8d76e32ccbcde7c90e2864813ebadadf57b1 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0008-Link-with-municode-and-extern-wmain-for-Unicode.patch
+0016-Do-not-rely-on-__STDC_FORMAT_MACROS.patch 498a4344a502e99a89f5b9271878f58e7116e00dc073d7fb693c953bf5e20925 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0016-Do-not-rely-on-__STDC_FORMAT_MACROS.patch
+0017-Do-not-get-confused-by-the-presence-of-winpthread.patch 67953237885a5b990f326b7155780ea082d933ee40d071cba22953d9d8299d3d . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0017-Do-not-get-confused-by-the-presence-of-winpthread.patch
+0021-Use-wide-character-Win32-API-functions-to-handle-wch.patch 9a4e74650dfd23b80803469bb7928a775d1ba812a4e59939f73ff4c8a12ee90f . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0021-Use-wide-character-Win32-API-functions-to-handle-wch.patch
+0022-Disable-MSVC_HACK.patch 208e9816d851245271a78516e86505c03f3fc7918663372974a128e2f1f09c62 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0022-Disable-MSVC_HACK.patch
+0024-Fix-gyp-mingw.patch e200b15e64fb1087610633eb734c3247a50691488d7c68e02d46749456971d00 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0024-Fix-gyp-mingw.patch
+0026-Embed-manifest-in-node-exe.patch 7d498f8090ab05458f28a5d2c60ef8511d2b48bc5368fda06922c35ca2584a22 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0026-Embed-manifest-in-node-exe.patch
+0027-Fix-new-Windows-library-links.patch f3f3b2e8a8aecac06e959bd4d107b5e1955f48f6065c1757748f10c15d763130 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0027-Fix-new-Windows-library-links.patch
+0101-node-buildflags-fixes.patch 6c01ce5396c91b2bb0dd81413bd39c32c86efb3e86c882292ec6f4f99141026b . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0101-node-buildflags-fixes.patch
+0102-set-cxx-standard-to-gnu.patch 18ca0c99da6761aeba3b2e8b6fa23787d7d3114e1798fecd9037e9a7a8bc93c1 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0102-set-cxx-standard-to-gnu.patch
+0104-v8-fix-static-assert-implementations.patch d4ee69098fc1d00b960ceef3a9affaa4c5a1f9d75d004ba8389889f6b2d89c3d . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0104-v8-fix-static-assert-implementations.patch
+0105-v8-fix-conflicting-functions.patch 492758c11d287d88ea035d84f5ab3eb0dc76da0b8552f6ad13c4cd89597f4183 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0105-v8-fix-conflicting-functions.patch
+0106-v8-support-clang-in-mingw-mode.patch 03662d63d260aca7c97b5671d6905f7c236c91eb7a0585109c6c9ad63f1e94cc . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0106-v8-support-clang-in-mingw-mode.patch
+0107-v8-disable-system-instrumentation.patch b74430e6949b3eff70026a82c10dc2465272c983ee50ca44d53784653d1247c4 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0107-v8-disable-system-instrumentation.patch
+0108-v8-disable-etw-stack-walking.patch 91564a6fb02e917f2fd91cef8dada9b9d0967ef6558ec73bccebac32fd61690b . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0108-v8-disable-etw-stack-walking.patch
+0109-v8-builtin-deps-fixes.patch cabfffd83ac34c33de592bda2621285a4937842edc6bdcbe312743f3495354c2 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0109-v8-builtin-deps-fixes.patch
+0110-v8-heap-use-proper-sources.patch a7a67f5aa91db19bfba40976e7f34270667403dfe0fa2e3acdf00ff416d303c6 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0110-v8-heap-use-proper-sources.patch
+0201-v8-buildflags-fixes.patch 8db352ad6be42ac3ab14500796e328d18d6ccb24bb57f1c606751de59b1bbc7a . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0201-v8-buildflags-fixes.patch
+0112-v8-wasm-include-atomic.patch 830d543c5b2aa0ec910c77932c57e76d60ecb6d308cbd2fec98132181ff73e77 deps/v8 msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0112-v8-wasm-include-atomic.patch
+0113-rust-build-for-mingw.patch 5efab9c7ae5608bd3ae491f08e464754bf3a7d79760b5291e2a43571b82b64c5 . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0113-rust-build-for-mingw.patch
+0114-gyp-use-posix-depfiles-with-mingw-make.patch 1395ae2425bada038766c065c50d9a075d69cf619a0b212c1bcb7cbd954f7e1f . msys2/MINGW-packages@4f34fdba66a2cafb932d1bd73f9a4c7a2571222e:mingw-w64-nodejs/0114-gyp-use-posix-depfiles-with-mingw-make.patch
+slice-icu-data-for-mingw.patch ab92e9650e818129dfbfe14207a430894c47fdf138c808ad5f8e4afc2c950f8c . llvm-slice
+slice-cares-libraries.patch bf94777e5e15d914942dc75187c97bed7d68012a55c5328ea79441128ce5daaf . llvm-slice
+slice-openssl-static-libraries.patch e7ee5b774b7e1c36aa7d8986511ed4c64724724c85fd9079aa657bffd9d5cd53 . llvm-slice
+slice-rust-gnullvm.patch 2bf55bb804077f4d343de970fd9a12f9563a20af3d7b04f25314a929e0053317 . llvm-slice
+slice-make-obj-dir.patch 46680143f7d6299396617c64ee9612806ad5db741085a711dd09d3d1331948f3 . llvm-slice
+slice-embedtest-municode.patch 65d093c8e09f23961b58135fcadfe4e32fe7fcdc32abb88b9ce3c3cd27b25c7e . llvm-slice
+slice-node-pch-msvc.patch 4f1d1235b7531b8f061f6ed15294feeca5b87754166fe003e10278793b71d33f . llvm-slice

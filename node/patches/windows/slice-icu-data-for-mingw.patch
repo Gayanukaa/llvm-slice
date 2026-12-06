@@ -1,0 +1,57 @@
+Bundled ICU's data for mingw-w64. configure.py gives every Windows build
+genccode's object output (icu_asm_ext 'obj', `-o`), MSVC's path; gyp's make
+generator neither compiles nor links a .obj source, so icudata would be empty.
+A MinGW Python's build (no 'MSC' in sys.version) takes genccode's assembly for
+mingw-w64 (`-a gcc-mingw64`), a .S the C compiler compiles, as on Linux. The
+data file's path is given with forward slashes, which make's shell keeps (a
+Windows Python's str() of the Path writes backslashes). ICU's libraries name
+the Win32 libraries as MSVC's link does (-lAdvAPI32.lib); as -l names, a GNU
+link finds them. MSYS2 builds against its system ICU and never meets this.
+diff --git a/configure.py b/configure.py
+index 93cebb6b..b4ff1534 100755
+--- a/configure.py
++++ b/configure.py
+@@ -2751,7 +2751,7 @@ def configure_intl(o):
+ 
+   # this is the input '.dat' file to use .. icudt*.dat
+   # may be little-endian if from a icu-project.org tarball
+-  o['variables']['icu_data_in'] = str(icu_data_in)
++  o['variables']['icu_data_in'] = icu_data_in.as_posix()
+ 
+   # map from variable name to subdirs
+   icu_src = {
+@@ -2777,7 +2777,11 @@ def configure_intl(o):
+   #   shlib_suffix = '%s.a'
+   # else:
+   #   shlib_suffix = 'so.%s'
+-  if flavor == 'win':
++  if flavor == 'win' and 'MSC' not in sys.version:
++    # mingw-w64, built by make: gyp's make compiles a .S and links no .obj.
++    icu_config['variables']['icu_asm_ext'] = 'S'
++    icu_config['variables']['icu_asm_opts'] = [ '-a', 'gcc-mingw64' ]
++  elif flavor == 'win':
+     icu_config['variables']['icu_asm_ext'] = 'obj'
+     icu_config['variables']['icu_asm_opts'] = [ '-o ' ]
+   elif with_intl == 'small-icu' or options.cross_compiling:
+diff --git a/tools/icu/icu-generic.gyp b/tools/icu/icu-generic.gyp
+index c4e8c6fb..101b1f04 100644
+--- a/tools/icu/icu-generic.gyp
++++ b/tools/icu/icu-generic.gyp
+@@ -378,7 +378,7 @@
+         'conditions': [
+           [ 'OS=="win"', {
+             'link_settings': {
+-              'libraries': [ '-lAdvAPI32.lib', '-lUser32.lib' ],
++              'libraries': [ '-ladvapi32', '-luser32' ],
+             },
+           }],
+         ],
+@@ -429,7 +429,7 @@
+         'conditions': [
+           [ 'OS=="win"', {
+             'link_settings': {
+-              'libraries': [ '-lAdvAPI32.lib', '-lUser32.lib' ],
++              'libraries': [ '-ladvapi32', '-luser32' ],
+             },
+           }],
+         ],

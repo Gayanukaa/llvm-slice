@@ -1,0 +1,29 @@
+Where gyp's make puts Node's static libraries on Windows. common.gypi gives
+every Windows build obj_dir <(PRODUCT_DIR)/obj (with v8_base under lib/), the
+layout of MSBuild's and ninja's builds, and the links that take a library
+whole (node_base, V8's base, libuv: -Wl,--whole-archive <(obj_dir)/...) name
+it there; gyp's make, which mingw-w64's build runs, puts them in obj.target/,
+as on Linux. So Windows' obj_dir is MSBuild's and ninja's alone, and make's is
+the one the generator conditions below already give. MSYS2 links libnode as a
+DLL, where an executable takes no library whole, and never meets this.
+diff --git a/common.gypi b/common.gypi
+index 6d1be990..30c6cd00 100644
+--- a/common.gypi
++++ b/common.gypi
+@@ -98,12 +98,14 @@
+       ['OS == "win"', {
+         'os_posix': 0,
+         'v8_postmortem_support%': 0,
+-        'obj_dir': '<(PRODUCT_DIR)/obj',
+-        'v8_base': '<(PRODUCT_DIR)/lib/libv8_snapshot.a',
+       }, {
+         'os_posix': 1,
+         'v8_postmortem_support%': 1,
+       }],
++      ['OS == "win" and GENERATOR != "make"', {
++        'obj_dir': '<(PRODUCT_DIR)/obj',
++        'v8_base': '<(PRODUCT_DIR)/lib/libv8_snapshot.a',
++      }],
+       ['GENERATOR == "ninja"', {
+         'obj_dir': '<(PRODUCT_DIR)/obj',
+         'v8_base': '<(PRODUCT_DIR)/obj/tools/v8_gypfiles/libv8_snapshot.a',

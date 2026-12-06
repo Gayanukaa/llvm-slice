@@ -22,8 +22,8 @@ slices', and builds Node from its own copy of Node's C++ (`rt/node`) with it.
 | `node/LICENSE` | Node's license, which covers what it bundles |
 | `node/SOURCES.txt` | every pinned input |
 
-for `linux-x86_64`, `linux-aarch64` and `macos-aarch64`, the platforms neojac
-runs on that run Node. (An Intel Mac's part would serve only a cross build of
+for `linux-x86_64`, `linux-aarch64`, `macos-aarch64` and `windows-x86_64`,
+the platforms neojac runs on that run Node. (An Intel Mac's part would serve only a cross build of
 Node for one, which neojac's toolchain, fetching its own platform's part, does
 not do.)
 
@@ -45,6 +45,17 @@ may use (`-fPIC` and `V8_TLS_USED_IN_LIBRARY`, which Node's own build adds
 when its V8 libraries go into a shared object). The build checks the `node`
 it made runs, then `pack.py` takes the tree from it: what each file is and
 why is in its docstring.
+
+Windows' part is built on Windows, in MSYS2's CLANG64 shell (its make, patch
+and MinGW Python), since Node's gyp builds its host tools (the snapshot's
+among them) for the platform it runs on: the LLVM release's Clang for
+`x86_64-w64-windows-gnu`, against the runtimes slice's mingw-w64 (the
+Universal CRT) and libc++, with V8's and Node's MinGW support as MSYS2
+carries it. `patches/windows/series` names each patch applied to Node's tree
+first, its sha256 and where it is from: MSYS2's, byte for byte, and the
+slice's own for what MSYS2 never builds (bundled ICU and c-ares, a static
+OpenSSL, Rust's `x86_64-pc-windows-gnullvm` for Temporal's crates). Node's
+libraries are static there too, as on every platform.
 
 `.github/workflows/build-node.yml` runs it for every platform and packs the
 tree with `scripts/pack_slice.jac`.

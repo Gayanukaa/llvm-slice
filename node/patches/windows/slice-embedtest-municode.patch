@@ -1,0 +1,18 @@
+embedtest's entry point is NODE_MAIN, which node.h makes wmain on Windows:
+MSVC's link finds it by itself, a GNU link needs -municode (crt2u.o), as
+MSYS2's 0008 gives node, node_mksnapshot and node_js2c. MSYS2 builds libnode
+as a DLL, which leaves embedtest out.
+diff --git a/node.gyp b/node.gyp
+index 831e459..a00b51c 100644
+--- a/node.gyp
++++ b/node.gyp
+@@ -1523,6 +1523,9 @@
+             '-lws2_32',
+           ],
+         }],
++        [ 'OS=="win" and OS!="msvc"', {
++          'ldflags': [ '-municode' ],
++        }],
+         # Avoid excessive LTO
+         ['enable_lto=="true"', {
+           'ldflags': [ '-fno-lto' ],
