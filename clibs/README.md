@@ -84,23 +84,35 @@ with two.
   `raudio.c` under `PLATFORM_WEB_HOST`. The graphics API is OpenGL ES 3.0,
   compiled against Khronos's headers at a pinned commit of its registries.
 
-The module a page's program is linked into leaves three kinds of function to
+The module a page's program is linked into leaves five kinds of function to
 the page that hosts it, each by its name:
 
 | The module imports | The page |
 |---|---|
-| `web_host_open`, `web_host_width`, `web_host_height`, `web_host_size`, `web_host_title`, `web_host_cursor`, `web_host_cursor_shown`, `web_host_fullscreen` | Makes the canvas's WebGL 2 context, sizes it and names the page |
+| `web_host_open`, `web_host_width`, `web_host_height`, `web_host_render_width`, `web_host_render_height`, `web_host_scale`, `web_host_size`, `web_host_title`, `web_host_cursor`, `web_host_cursor_look`, `web_host_fullscreen`, `web_host_open_url` | Makes the canvas's WebGL 2 context, sizes it (for a window of high DPI at the display's own pixels, as many to each of the page's as its device pixel ratio) and names the page; captures, hides and shapes the pointer; opens a URL in a tab of its own |
 | `web_host_frame`, `web_host_wait` | Suspends the module: until it has shown the frame and is ready for the next, or until a time has passed. A program's loop is the one it writes for a desktop |
+| `web_host_clipboard_text`, `web_host_clipboard_set` | Suspends the module until the browser has read or written the clipboard, or refused to, and says why where it refused |
 | `web_host_audio_open`, `web_host_audio_close` | Starts and stops its audio output |
+| `web_host_gamepad_vibration` | Shakes a gamepad, where the browser and the gamepad can |
 | `gl*` | OpenGL ES 3.0, which WebGL 2 is |
 
 And the page tells the module what its user does by calling what it exports,
 while the module is suspended: `web_key`, `web_char`, `web_mouse_move`,
 `web_mouse_button`, `web_mouse_wheel`, `web_cursor_captured`,
-`web_fullscreen`, `web_focused`, `web_close`, each taken in when the program
-next polls its input, as a desktop's events are; `web_audio_pull` for the next
-frames of the mix; `web_alloc` for room in the module's memory. neojac's
-runtime is that page (`rt/hosts/js/` there).
+`web_fullscreen`, `web_focused`, `web_close`; for the gamepads the browser
+shows it `web_gamepad` (one is there, with its name and how many axes it has,
+or is gone), `web_gamepad_button` and `web_gamepad_axis`, by raylib's own
+numbers for a button and an axis; for a touch of the canvas `web_touch`, its
+action (`TOUCH_ACTION_*`) and how many points follow, then `web_touch_point`
+for each, the lifted among them; for files dropped on the canvas `web_drop`,
+how many, then `web_dropped` with the path of each, once the page has put it
+where the module opens it. Each is taken in when the program next polls its
+input, as a desktop's events are: a touch drives the gestures and, by its
+first point, the mouse, as on raylib's own touch screens. And
+`web_key_name`, the name of a key under the keyboard's layout, which the page
+reads where the browser has a map of it; `web_audio_pull` for the next frames
+of the mix; `web_alloc` for room in the module's memory. neojac's runtime is
+that page (`rt/hosts/js/` there).
 
 `.github/workflows/build-clibs.yml` runs it all, and `scripts/pack_slice.jac`
 packs the tree.
